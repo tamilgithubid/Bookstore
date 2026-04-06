@@ -1,0 +1,54 @@
+services:
+  # PostgreSQL 16 — our primary database for all tenant data
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bookstore
+      POSTGRES_PASSWORD: bookstore123
+      POSTGRES_DB: bookstore_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bookstore -d bookstore_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis 7 — used for tenant-specific rate limiting
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Our FastAPI application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://bookstore:bookstore123@db:5432/bookstore_db
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_API_KEY: super-secret-admin-key-change-in-production
+      SECRET_KEY: change-this-to-a-random-secret-key
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Mount source code for development (live reload)
+    volumes:
+      - .:/app
+    # Override CMD for development with auto-reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:
